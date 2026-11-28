@@ -13,6 +13,11 @@ function searchResults(term){
 }
 function openSearch(){modal('Buscar no Flowork','<input type="search" class="field" id="searchBox" placeholder="Nome, cliente ou área" aria-label="Busca no workspace" autocomplete="off" autofocus><div class="search-list" id="searchResults"></div>');searchResults('')}
 const actionHandlers={
+ 'admin-refresh':loadAdministration,
+ 'admin-filter':filterAdministration,
+ 'admin-page':page=>{adminState.page=Number(page);return loadAdministration()},
+ 'admin-user':adminUser,
+ 'usage-preferences':usageDialog,
  account:()=>services.openAccount(),
  go:go,
  'nav-customize':toggleNavEditing,
@@ -230,6 +235,8 @@ listen(document,'submit',async ev=>{
  const disable=[...form.querySelectorAll('button[type="submit"]')];disable.forEach(x=>x.disabled=true);
  try{
   await applyImageEdits(form,fd);
+  if(type==='usage-preferences')await saveUsagePreferences(fd);
+  if(type==='admin-search')await filterAdministration(fd.get('filter'),fd.get('search'));
   if(type==='follow-up')saveFollowUp(a,fd);
   if(type==='service-config')saveService(a,fd);
   if(type==='nav-area')saveNavArea(a,fd);
@@ -300,6 +307,13 @@ initializeFlowork();
 const entryView=location.hash.slice(1);
 if(nav.some(([k])=>k===entryView))state.view=entryView;
 render();
+if(state.view==='admin')void loadAdministration();
+if(usageChoices){
+ recordWorkspaceVisit();
+ listen(document,'visibilitychange',recordWorkspaceVisit);
+ const usageTimer=window.setInterval(recordWorkspaceVisit,300000);
+ services.signal.addEventListener('abort',()=>window.clearInterval(usageTimer),{once:true});
+}
 const alertTimer=window.setInterval(checkReminders,60000);
 listen(window,'focus',checkReminders);
 services.signal.addEventListener('abort',()=>window.clearInterval(alertTimer),{once:true});

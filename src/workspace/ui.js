@@ -6,9 +6,11 @@ let toastTimer, dialogReturn=null, dialogSource=null;
 function persist(){return !services.signal.aborted&&services.sync.enqueue(db)}
 function toast(text){const el=document.getElementById('toast');el.innerHTML='<div class="toast">'+esc(text)+'</div>';clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.replaceChildren(),3500)}
 function go(view){
- if(!nav.some(x=>x[0]===view))return;
+ if(!nav.some(x=>x[0]===view)||view==='admin'&&!usageChoices?.admin)return;
  state.view=view;state.mobile=false;if(location.hash.slice(1)!==view)history.replaceState(null,'','#'+view);
  modalClose(false);render();window.scrollTo(0,0);main.focus({preventScroll:true});
+ recordWorkspaceVisit();
+ if(view==='admin')void loadAdministration();
 }
 function modal(title,html,form='',drawer=false){
  if(!overlay.firstChild){dialogReturn=document.activeElement;document.body.style.overflow='hidden'}
@@ -31,7 +33,7 @@ function render(){
  sidebar.classList.toggle('mobile-open',state.mobile);
  renderSidebar();
  topbar.innerHTML='<div class="crumb">'+button('','mobile',{cls:'icon-btn mobile-toggle',ic:'menu',title:'Abrir menu'})+'<span>Área de trabalho</span>'+icon('chevron')+'<b>'+navName(state.view)+'</b></div><div class="top-actions"><button type="button" class="btn ghost search-btn" data-act="search" aria-label="Buscar">'+icon('search')+'<span>Buscar</span><kbd class="key">Ctrl K</kbd></button>'+'<button type="button" class="btn sync-pill" data-act="account" data-sync-state></button>'+ib('bell','Pendências','notices')+newBtn('Criar','create')+ib('users','Minha conta','account')+'</div>';
- const views={home:renderNewHome,clients:renderClients,finance:renderFinance,files:renderDocs,maps:renderMaps,projects:renderProjects,tasks:renderTasks,agenda:renderAgenda,goals:renderGoals,settings:renderSettings,services:serviceMenu};
+ const views={home:renderNewHome,clients:renderClients,finance:renderFinance,files:renderDocs,maps:renderMaps,projects:renderProjects,tasks:renderTasks,agenda:renderAgenda,goals:renderGoals,settings:renderSettings,services:serviceMenu,admin:renderAdministration};
  main.dataset.module=state.view;
  main.innerHTML=wrap((views[state.view]||(()=>renderBoardPage(state.view)))());
  services.refreshStatus();hydrateImages(main);

@@ -1,4 +1,4 @@
-import { accountSnapshot, accountStorage, createRecoveryBackend, privacyRequests } from './backend.js';
+import { accountSnapshot, accountStorage, createRecoveryBackend, privacyRequests, workspaceUsage } from './backend.js';
 import { config, legalVersions } from './config.js';
 import { privacy, terms } from './privacy.js';
 import { legalDialog, renderAccess, renderAccount, requestKinds } from './visual.js';
@@ -115,9 +115,13 @@ export function startApplication(client) {
       show('blocked', 'O formato do workspace requer uma atualização do aplicativo.');
       return;
     }
-    const { mountWorkspace } = await import('../workspace/generated.js');
+    const controller=new AbortController(), usage=workspaceUsage(client,controller.signal);
+    mountAbort=controller;
+    const [{mountWorkspace},usageChoices]=await Promise.all([
+      import('../workspace/generated.js'),
+      usage.preferences().catch(()=>null)
+    ]);
     if (attempt !== epoch) return;
-    mountAbort = new AbortController();
     operations = new Set();
     syncState = 'saved';
     const store = accountStorage(client, user.id, mountAbort.signal);
@@ -133,6 +137,7 @@ export function startApplication(client) {
     workspace = mountWorkspace({
       displayName: typeof name === 'string' ? name.slice(0, 100) : 'Flowork',
       file: store.file, sync, signal: mountAbort.signal,
+      usage, usageChoices,
       openAccount, logout, refreshStatus, startOperation: beginOperation
     }, snapshot.workspace?.data);
   }

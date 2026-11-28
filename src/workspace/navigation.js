@@ -13,7 +13,7 @@ function navigationAreas(){
  defaults.find(x=>x.id==='services').modules.splice(2,0,...workBoards().slice(2));
  if(!Array.isArray(stored))return defaults;
  const assigned=new Set(), areaIds=new Set(), result=[];
- const valid=new Set(nav.map(([id])=>id));
+ const valid=new Set(nav.map(([id])=>id).filter(id=>id!=='admin'));
  for(const area of stored){
   if(!area||typeof area.id!=='string'||areaIds.has(area.id)||!clean(area.name))continue;
   areaIds.add(area.id);
@@ -61,9 +61,12 @@ function renderSidebar(){
  const controls=navEditing
   ? '<div class="nav-customize-bar"><p>Arraste pela alça ou clique nela para mover.</p><div>'+button('Nova área','nav-area',{ic:'plus'})+button('Concluir','nav-customize',{ic:'check',cls:'btn primary'})+'</div></div>'
   : '<div class="nav-customize-bar">'+button('Personalizar menu','nav-customize',{ic:'position',cls:'btn ghost'})+'</div>';
+ const admin=usageChoices?.admin&&!navEditing?
+  '<section class="nav-group"><button type="button" class="nav-btn'+(state.view==='admin'?' active':'')+
+  '" data-act="go|admin" '+(state.view==='admin'?'aria-current="page"':'')+'><span class="nav-icon">'+icon('columns')+'</span>Administração</button></section>':'';
  sidebar.classList.toggle('nav-is-editing',navEditing);
  sidebar.innerHTML='<button type="button" class="brand" data-act="go|home"><span class="brand-mark">'+icon('logo')+'</span><span><b>Flowork</b></span></button>'+(navEditing?controls:'')+
- '<nav aria-label="Módulos">'+sections+'</nav>'+(!navEditing?controls:'')+'<button type="button" class="profile" data-act="go|settings" title="Configurações">'+avatar({...db.profile,name:profileName()})+'<span><b>'+esc(profileName())+'</b><small>'+esc(profileMeta())+'</small></span>'+icon('more')+'</button>';
+ '<nav aria-label="Módulos">'+sections+admin+'</nav>'+(!navEditing?controls:'')+'<button type="button" class="profile" data-act="go|settings" title="Configurações">'+avatar({...db.profile,name:profileName()})+'<span><b>'+esc(profileName())+'</b><small>'+esc(profileMeta())+'</small></span>'+icon('more')+'</button>';
  sidebar.scrollTop=top;
  if(navEditing)sidebar.querySelector('nav').scrollTop=listTop;
  hydrateImages(sidebar);

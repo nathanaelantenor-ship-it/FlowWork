@@ -217,7 +217,7 @@ function renderNewHome(){
  '<div class="fw-home-bottom">'+panel(panelTitle('Projetos em andamento',button('Ver projetos','go|projects'))+(overviewProjectRows(projects)||empty('Nenhum projeto em andamento.')))+
  '<div class="fw-home-side">'+panel(panelTitle('Movimentação do mês',moneyVisibility('movement'))+
   menu(['Empresa','Pessoal'],state.ledger==='empresa'?'Empresa':'Pessoal','ledger')+financePulse()+
-  '<h3 class="fw-movement-title">Próximos recebimentos e pagamentos</h3>'+upcomingMoney(pending),'fw-home-movement')+homeGoals()+'</div></div>'+followUpPanel();
+  '<h3 class="fw-movement-title">Próximos recebimentos e pagamentos</h3>'+upcomingMoney(pending),'fw-home-movement')+homeGoals()+'</div></div>'+followUpPanel()+usageNotice();
 }
 const moneyCents=x=>Math.max(0,Math.round(Number(x||0)*100))/100;
 const goalProgress=g=>moneyCents(asList(g.items).filter(i=>i.done).reduce((s,i)=>s+Number(i.amount),0)+asList(g.contributions).reduce((s,i)=>s+Number(i.amount),0));
@@ -273,5 +273,6 @@ function renderSettings(){
  panel(panelTitle('Aparência')+menu(['Padrão do dispositivo','Claro','Escuro'],({light:'Claro',dark:'Escuro',system:'Padrão do dispositivo'})[prefs().theme||'system'],'set-theme')+button('Personalizar Home','wall|home',{ic:'image'})+' '+button('Personalizar agenda','wall|agenda',{ic:'image'}))+
  panel(panelTitle('Lembretes')+'<form data-form="prefs" class="form-grid">'+select('Avisos no Flowork','reminders',[['Ativados','on'],['Desativados','off']],prefs().reminders===false?'off':'on')+field('Antecedência (dias)','reminderDays',prefs().reminderDays??1,'number','required min="0" max="30"')+formEnd('Salvar preferências')+'</form>')+
  panel(panelTitle('Navegação')+button('Personalizar menu','nav-customize',{ic:'position'}))+
+ (usageChoices?panel(panelTitle('Privacidade no beta')+button('Preferências de privacidade','usage-preferences',{ic:'eye'})):'')+
  panel(panelTitle('Agenda')+'<p>Abra um compromisso para adicioná-lo ao Google Calendar com data, horário e link da reunião.</p>'+button('Abrir agenda','go|agenda',{ic:'calendar'}))+'</div>';
 }

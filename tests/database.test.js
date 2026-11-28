@@ -12,6 +12,7 @@ const version = '2026-11-26.1';
 const emptyWorkspace = Object.fromEntries(['tasks','events','crm','idv','social','content','study','docs','categories','finance','maps','templates','clients','folders'].map(key => [key, []]));
 const data = doc => ({ ...emptyWorkspace, profile: {name:'Conta A'}, docs: doc?[{name:doc}]:[] });
 const migration = new URL('../supabase/migrations/202611260001_flowork_accounts.sql',import.meta.url);
+const adminMigration = new URL('../supabase/migrations/202611280001_flowork_admin.sql',import.meta.url);
 
 test('PostgreSQL preserves an account and isolates its records and files', async t => {
   const pg = new PGlite();
@@ -21,7 +22,11 @@ test('PostgreSQL preserves an account and isolates its records and files', async
     create role authenticated;
     create schema auth;
     create schema storage;
-    create table auth.users (id uuid primary key);
+    create table auth.users (id uuid primary key, email text, email_confirmed_at timestamptz, created_at timestamptz default now(),
+      last_sign_in_at timestamptz, deleted_at timestamptz, raw_user_meta_data jsonb, is_anonymous boolean);
+    create table auth.sessions(id uuid primary key,user_id uuid,created_at timestamptz default now(),not_after timestamptz);
+    create function auth.jwt() returns jsonb language sql stable as
+      'select nullif(current_setting(''request.jwt.claims'', true),'''')::jsonb';
     create function auth.uid() returns uuid language sql stable as
       'select nullif(current_setting(''request.jwt.claim.sub'', true),'''')::uuid';
     grant usage on schema auth,storage to anon, authenticated;
@@ -90,4 +95,56 @@ test('PostgreSQL preserves an account and isolates its records and files', async
   assert.equal((await read()).rows[0].data.docs[0].name,'Briefing revisado');
   await as('authenticated',B);
   assert.equal((await pg.query('select * from public.flowork_privacy_requests')).rows.length,0);
+
+  await as('');
+  await pg.exec(await readFile(adminMigration,'utf8'));
+  await pg.query('insert into flowork_internal.admins values ($1)',[A]);
+  await pg.query("update auth.users set email='tester@example.test', email_confirmed_at=now(), raw_user_meta_data=\'{\"name\":\"Teste B\"}\' where id=$1",[B]);
+  await pg.query('insert into auth.sessions(id,user_id) values ($1,$2),($3,$4)',[M1,A,M2,B]);
+  const claims=async id=>pg.query("select set_config('request.jwt.claims',$1,false)",[JSON.stringify({session_id:id})]);
+  const prefs=(analytics,marketing)=>pg.query('select public.flowork_usage_preferences($1,$2) as data',[analytics,marketing]).then(r=>r.rows[0].data);
+  const visit=area=>pg.query('select public.flowork_record_visit($1)',[area]);
+  const dashboard=(filter='all')=>pg.query('select public.flowork_admin_dashboard($1,$2,1) as data',['',filter]).then(r=>r.rows[0].data);
+  const areas=()=>pg.query('select public.flowork_admin_areas($1) as data',[B]).then(r=>r.rows[0].data);
+  await as('anon');
+  await assert.rejects(()=>dashboard(),/permission denied/);
+  await as('authenticated',B);
+  await claims(M1);
+  await assert.rejects(()=>visit('finance'),/session_required/);
+  await claims(M2);
+  assert.deepEqual(await prefs(null,null),{admin:false,configured:false,analytics:false,marketing:false});
+  await visit('finance');
+  await assert.rejects(()=>dashboard(),/admin_required/);
+  await assert.rejects(areas,/admin_required/);
+  await assert.rejects(pg.query('select * from flowork_internal.daily_usage'),/permission denied/);
+  await prefs(true,true);
+  await visit('projects');
+  await visit('projects');
+  await visit('content');
+  await visit('nome privado de projeto');
+
+  await as('authenticated',A);
+  await claims(M1);
+  assert.equal((await prefs(null,null)).admin,true);
+  const overview=await dashboard();
+  assert.equal(overview.registered,2);
+  assert.equal(overview.active,2);
+  assert.equal(overview.saved,2);
+  assert.equal(overview.logins,1);
+  assert.equal(overview.users.find(x=>x.id===B).email,'tester@example.test');
+  assert.doesNotMatch(JSON.stringify(overview),/Registros B|Briefing revisado/);
+  assert.deepEqual((await areas()).map(x=>[x.area,x.days]),[['content',1],['projects',1]]);
+  assert.equal((await dashboard('marketing')).users.length,1);
+  await as('authenticated',B);
+  await claims(M2);
+  await prefs(false,false);
+  await visit('finance');
+  await as('authenticated',A);
+  await claims(M1);
+  assert.deepEqual(await areas(),[]);
+  assert.equal((await dashboard('marketing')).total,0);
+  await as('');
+  await pg.query('delete from auth.sessions where id=$1',[M1]);
+  await as('authenticated',A);
+  await assert.rejects(()=>dashboard(),/admin_required/);
 });

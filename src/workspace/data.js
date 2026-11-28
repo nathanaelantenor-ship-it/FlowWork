@@ -19,6 +19,7 @@ const nav=[
  ['home','home','Home'],['crm','columns','Comercial'],['clients','users','Clientes'],['idv','pen','Identidade Visual'],['social','layers','Mídias Sociais'],['services','plus','Adicionar serviço'],['content','play','Meu Conteúdo'],
  ['projects','brief','Projetos'],['tasks','check','Tarefas'],['agenda','calendar','Agenda'],['goals','target','Metas'],['settings','palette','Configurações'],['study','book','Estudos'],['files','folder','Documentos'],['maps','map','Mapas Mentais'],['finance','wallet','Financeiro']
 ];
+if(services.usageChoices?.admin===true)nav.push(['admin','columns','Administração']);
 const navName=k=>nav.find(x=>x[0]===k)?.[2]||'Hoje';
 const definitions={
  crm:{labels:['Novo lead','Em contato','Conversa iniciada','Reunião marcada','Proposta enviada','Fechado','Perdido'],noun:'lead',note:'Prospecção, reuniões e propostas.'},

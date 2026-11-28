@@ -181,3 +181,20 @@ html[data-flow-theme=light] .nav-sort-name .icon{color:#555e70}
  .fw-home-work .fw-task{gap:5px}
 }
 @media(prefers-reduced-motion:reduce){#main[data-module=home] .fw-home-work .fw-task{transition:none}}
+
+.admin-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,156px),1fr));gap:9px}
+.admin-stat{display:grid;justify-items:start;gap:5px;color:inherit;text-align:left}
+.admin-stat>span{font-size:13px}
+.admin-stat>b{font-size:29px;font-variant-numeric:tabular-nums}
+.admin-stat>.icon{color:var(--accent)}
+#main .admin-stat[aria-pressed]:is(:hover,:focus-visible,[aria-pressed=true]){
+ background:var(--accent);border-color:var(--accent);color:var(--ink)
+}
+#main .admin-stat[aria-pressed]:is(:hover,:focus-visible,[aria-pressed=true])>.icon{color:var(--ink)}
+.admin-search{margin-top:14px;align-items:end}
+.admin-pagination{display:flex;gap:9px;align-items:center;flex-wrap:wrap;margin-top:12px}
+.admin-detail{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+.admin-detail>div{border:1px solid #77808f45;padding:8px;border-radius:8px;overflow-wrap:anywhere}
+.admin-detail dt{color:var(--muted);font-size:12px}
+.admin-detail dd{margin:4px 0 0}
+.admin-notice{margin-top:14px}

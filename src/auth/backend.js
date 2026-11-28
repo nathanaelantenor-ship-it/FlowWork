@@ -76,3 +76,18 @@ export async function privacyRequests(client) {
   if (result.error) throw result.error;
   return result.data;
 }
+
+export function workspaceUsage(client,signal){
+  const call=async(name,args)=>{
+    const {data,error}=await client.rpc(name,args).abortSignal(signal);
+    if(signal.aborted)throw new Error('session_closed');
+    if(error)throw error;
+    return data;
+  };
+  return {
+    preferences:choices=>call('flowork_usage_preferences',choices),
+    visit:area=>call('flowork_record_visit',{module_key:area}),
+    dashboard:(search,filter,page)=>call('flowork_admin_dashboard',{search_text:search,list_filter:filter,page_number:page}),
+    areas:id=>call('flowork_admin_areas',{account_id:id})
+  };
+}

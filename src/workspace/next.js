@@ -121,6 +121,15 @@ function meetingParty(event){
  return record?(kind==='client'?'Cliente · ':'Lead · ')+(record.client||record.name):'';
 }
 function dayEvents(date){return db.events.filter(x=>x.day===date).sort((a,b)=>(a.time||'').localeCompare(b.time||''))}
+function upcomingAgenda(){
+ const now=new Date().toLocaleTimeString('pt-BR',{timeZone:'America/Sao_Paulo',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+ const events=db.events.filter(x=>x.day>today||x.day===today&&(!x.time||(x.end||x.time)>=now))
+  .sort((a,b)=>a.day.localeCompare(b.day)||(a.time||'').localeCompare(b.time||'')).slice(0,10);
+ return '<div class="fw-upcoming-agenda">'+(events.map(x=>
+  '<button type="button" class="fw-agenda-entry" data-act="open|event|'+esc(x.id)+'"><b>'+esc(x.name)+'</b>'+
+  '<time datetime="'+esc(x.day+(x.time?'T'+x.time:''))+'">'+shortDate(x.day)+' · '+esc(x.time||'Sem horário')+'</time></button>'
+ ).join('')||empty('Nenhum compromisso agendado.'))+'</div>';
+}
 function eventRow(x,showMeet=false){
  const meet=safeURL(x.meeting);
  return '<div class="fw-event"><time>'+esc(x.time||'—')+'</time><button class="fw-flat" type="button" data-act="open|event|'+esc(x.id)+'"><b>'+esc(x.name)+'</b><small>'+esc(meetingParty(x)|| (x.end?'Até '+x.end:'Compromisso'))+'</small></button>'+
@@ -147,7 +156,8 @@ function renderAgenda(){
  '<span></span>'.repeat(start)+Array.from({length:days},(_,i)=>{const date=month+'-'+String(i+1).padStart(2,'0'),count=dayEvents(date).length;return '<button type="button" data-act="day|'+date+'" aria-pressed="'+(date===state.day)+'" aria-label="'+esc(tabDate(date)+(count?' · '+count+' compromisso(s)':''))+'" class="fw-day'+(date===today?' is-today':'')+'">'+(i+1)+(count?'<i></i>':'')+'</button>'}).join('');
  return '<section class="fw-wall agenda-hero '+wall('agenda')+'" style="'+wallPosition('agenda')+'">'+wallPhoto('agenda')+'<div class="fw-wall-copy"><p>'+esc(tabDate(today))+'</p><h1>Agenda pessoal</h1><p>'+db.events.filter(e=>e.day===today).length+' compromissos hoje</p></div><div class="fw-wall-actions">'+button('Personalizar','wall|agenda',{ic:'image'})+newBtn('Novo compromisso','new-event')+'</div></section>'+
  '<div class="fw-columns agenda-grid"><section class="panel fw-paper"><div class="panel-head"><h2>'+esc(monthName(month))+'</h2><div class="inline">'+ib('prev','Mês anterior','agenda-month|-1')+ib('chevron','Próximo mês','agenda-month|1')+'</div></div><div class="fw-calendar">'+cells+'</div></section>'+
- panel(panelTitle(tabDate(state.day),exportsBtn())+(events.map(x=>eventRow(x,true)).join('')||empty('Nenhum compromisso para este dia.')),'agenda-list')+'</div>';
+ panel(panelTitle(tabDate(state.day),exportsBtn())+(events.map(x=>eventRow(x,true)).join('')||empty('Nenhum compromisso para este dia.')),'agenda-list')+'</div>'+
+ panel(panelTitle('Próximos compromissos')+upcomingAgenda(),'fw-agenda-upcoming');
 }
 function projectCard(k,x){
  const percent=progress(k,x);
@@ -175,19 +185,39 @@ function projectPreview(k,x){
 }
 function financePulse(){
  const period=today.slice(0,7);
- const rows=db.finance.filter(x=>x.ledger==='empresa'&&x.status==='Realizado'&&(x.paidDate||x.date).startsWith(period));
+ const rows=db.finance.filter(x=>x.ledger===state.ledger&&x.status==='Realizado'&&financeDate(x).startsWith(period));
  const [incoming,outgoing]=financeTotals(rows),max=Math.max(incoming,outgoing,1);
- return [['Entradas',incoming,'in'],['Saídas',outgoing,'out']].map(([name,amount,kind])=>'<div class="fw-cashline"><span>'+name+'</span><b>'+brl(amount)+'</b><div class="meter '+kind+'"><i style="width:'+Math.round(100*amount/max)+'%"></i></div></div>').join('');
+ return [['Entradas',incoming,'in'],['Saídas',outgoing,'out']].map(([name,amount,kind])=>'<div class="fw-cashline"><span>'+name+'</span><b>'+visibleAmount(amount)+'</b>'+
+  (amountsHidden()?'':'<div class="meter '+kind+'"><i style="width:'+Math.round(100*amount/max)+'%"></i></div>')+'</div>').join('');
+}
+function homeActiveClients(){
+ const clients=db.clients.filter(c=>c.state==='Ativo').sort((a,b)=>a.name.localeCompare(b.name,'pt-BR'));
+ return panel(panelTitle('Clientes ativos',button('Ver clientes','go|clients'))+'<div class="fw-client-balloons">'+(clients.map(c=>
+  '<button type="button" class="fw-client-balloon" data-act="client-detail|'+esc(c.id)+'">'+avatar(c)+'<strong>'+esc(c.name)+'</strong></button>'
+ ).join('')||empty('Nenhum cliente ativo.'))+'</div>','fw-home-clients');
+}
+function homeGoals(){
+ const goals=db.goals.map(goal=>({goal,ratio:goalProgress(goal)/Math.max(.01,Number(goal.target))}))
+  .filter(({ratio})=>ratio<1).sort((a,b)=>b.ratio-a.ratio).slice(0,3);
+ return panel(panelTitle('Metas em andamento',button('Ver metas','go|goals'))+
+  (goals.map(({goal})=>goalMini(goal)).join('')||empty('Nenhuma meta em andamento.')),'fw-home-goals');
 }
 function overviewProjectRows(records){return records.slice(0,6).map(([k,x])=>'<button type="button" class="fw-overview-project" data-act="project-jump|'+k+'|'+esc(x.id)+'"><span class="tile-icon">'+icon(k==='idv'?'pen':'layers')+'</span><span><b>'+esc(x.name)+'</b><small>'+esc([x.client,navName(k)].filter(Boolean).join(' · '))+'</small></span><span>'+esc(x.stage)+'<small>'+shortDate(x.date)+'</small></span></button>').join('')}
 function renderNewHome(){
- const tasks=db.tasks.filter(x=>!x.done&&(!x.date||x.date<=today)).sort(byDate), events=dayEvents(today),projects=activeProjectRecords(), upcoming=db.finance.filter(x=>x.ledger==='empresa'&&x.type==='in'&&x.status==='Previsto').sort(byDate), reminders=dueItems(), latest=upcoming[0];
+ const tasks=db.tasks.filter(x=>!x.done&&(!x.date||x.date<=today)).sort(byDate),projects=activeProjectRecords(),reminders=dueItems();
+ const pending=pendingMoney(),receivables=pending.filter(x=>x.type==='in'),nextReceipt=receivables.find(x=>x.date&&x.date>=today);
  const summary=[['brief',String(projects.length),'Projetos em andamento','projects'],['users',String(db.clients.length),'Clientes cadastrados','clients'],['check',String(tasks.length),'Tarefas de hoje','tasks']];
  const mainTasks=tasks.slice(0,4).map(taskRow).join('');
  return '<div class="fw-home-top"><section class="fw-wall home-hero '+wall('home')+'" style="'+wallPosition('home')+'">'+wallPhoto('home')+'<div class="fw-wall-copy"><p>'+esc(tabDate(today))+'</p><h1>Seu dia, '+esc(profileName().split(/\s+/)[0])+'.</h1></div><div class="fw-wall-actions">'+ib('image','Personalizar Home','wall|home')+'</div><div class="fw-stat-strip">'+summary.map(([ic,n,label,k])=>'<button type="button" data-act="go|'+k+'">'+icon(ic)+'<b>'+n+'</b><span>'+label+'</span></button>').join('')+'</div></section>'+
- panel(panelTitle('A receber',ib('wallet','Abrir financeiro','go|finance'))+'<strong class="fw-balance">'+brl(upcoming.reduce((s,x)=>s+x.amount,0))+'</strong>'+(latest?'<button type="button" class="fw-receivable" data-act="money|'+esc(latest.id)+'"><span>Próximo vencimento</span><b>'+esc(latest.name)+'</b><small>'+shortDate(latest.date)+' · '+brl(latest.amount)+'</small></button>':empty('Nenhum recebimento previsto.')),'fw-pulse')+'</div>'+
- '<section class="fw-home-work"><div class="fw-home-head"><h2>Prioridades de hoje</h2><div class="inline">'+button(reminders.length?'Lembretes · '+reminders.length:'Lembretes','notices',{ic:'bell'})+exportsBtn()+'</div></div><div class="fw-columns"><section><div class="panel-head"><h3>Tarefas</h3>'+ib('plus','Nova tarefa','new-task')+'</div>'+(mainTasks||empty('Nenhuma tarefa para hoje.'))+'</section><section class="fw-agenda-today"><div class="panel-head"><h3>Agenda</h3>'+button('Ver agenda','go|agenda',{ic:'calendar'})+'</div>'+(events.slice(0,4).map(x=>eventRow(x)).join('')||empty('Nenhuma reunião agendada.'))+'</section></div></section>'+
- '<div class="fw-home-bottom">'+panel(panelTitle('Projetos em andamento',button('Ver projetos','go|projects'))+(overviewProjectRows(projects)||empty('Nenhum projeto em andamento.')))+panel(panelTitle('Movimentação do mês')+financePulse()+(db.goals.length?'<div class="fw-home-goals"><div class="panel-head"><h3>Metas</h3>'+button('Ver metas','go|goals')+'</div>'+db.goals.slice(0,2).map(goalMini).join('')+'</div>':''))+'</div>'+followUpPanel();
+ panel(panelTitle('A receber','<div class="inline">'+moneyVisibility('incoming')+ib('wallet','Abrir financeiro','go|finance')+'</div>')+
+  '<strong class="fw-balance">'+visibleAmount(financeTotals(receivables)[0])+'</strong>'+
+  (nextReceipt?'<button type="button" class="fw-receivable" data-act="money|'+esc(nextReceipt.id)+'"><span>Próximo recebimento</span><b>'+esc(nextReceipt.name)+'</b><small>'+shortDate(nextReceipt.date)+' · '+visibleAmount(nextReceipt.amount)+'</small></button>':empty('Nenhum recebimento com vencimento próximo.')),'fw-pulse')+'</div>'+
+ '<section class="fw-home-work"><div class="fw-home-head"><h2>Prioridades de hoje</h2><div class="inline">'+button(reminders.length?'Lembretes · '+reminders.length:'Lembretes','notices',{ic:'bell'})+exportsBtn()+'</div></div><div class="fw-columns"><section><div class="panel-head"><h3>Tarefas</h3>'+ib('plus','Nova tarefa','new-task')+'</div>'+(mainTasks||empty('Nenhuma tarefa para hoje.'))+'</section><section class="fw-agenda-today"><div class="panel-head"><h3>Próximos compromissos</h3>'+button('Ver agenda','go|agenda',{ic:'calendar'})+'</div>'+upcomingAgenda()+'</section></div></section>'+
+ homeActiveClients()+
+ '<div class="fw-home-bottom">'+panel(panelTitle('Projetos em andamento',button('Ver projetos','go|projects'))+(overviewProjectRows(projects)||empty('Nenhum projeto em andamento.')))+
+ '<div class="fw-home-side">'+panel(panelTitle('Movimentação do mês',moneyVisibility('movement'))+
+  menu(['Empresa','Pessoal'],state.ledger==='empresa'?'Empresa':'Pessoal','ledger')+financePulse()+
+  '<h3 class="fw-movement-title">Próximos recebimentos e pagamentos</h3>'+upcomingMoney(pending),'fw-home-movement')+homeGoals()+'</div></div>'+followUpPanel();
 }
 const moneyCents=x=>Math.max(0,Math.round(Number(x||0)*100))/100;
 const goalProgress=g=>moneyCents(asList(g.items).filter(i=>i.done).reduce((s,i)=>s+Number(i.amount),0)+asList(g.contributions).reduce((s,i)=>s+Number(i.amount),0));

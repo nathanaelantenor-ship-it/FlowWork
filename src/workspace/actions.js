@@ -84,6 +84,11 @@ const actionHandlers={
  'file-download':fileDownload,
  'doc-pdf':id=>{const d=get('docs',id);if(d)download(cleanFilename(d.name)+'.pdf',report(d.name,[['Documento',[['Título','Cliente','Conteúdo'],[d.name,d.client,d.text]]]]))},
  ledger:x=>{state.ledger=x==='Empresa'?'empresa':'pessoal';render()},
+ 'money-visibility':scope=>{
+  prefs().hideAmounts=!amountsHidden();
+  render();persist();
+  main.querySelector('[data-act="money-visibility|'+scope+'"]')?.focus({preventScroll:true});
+ },
  fstatus:x=>{state.fstatus=x;render()},
  'new-money':()=>moneyDialog(),
  money:moneyDialog,

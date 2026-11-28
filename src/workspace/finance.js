@@ -9,6 +9,23 @@ function syncSalary(){
 const financePeriods=[['Dia','day'],['Mês','month'],['Ano','year'],...[15,30,45,60,90].map(n=>['Últimos '+n+' dias',String(n)]),['Intervalo personalizado','range'],['Todas as datas','all']];
 const financeDate=x=>(x.status==='Realizado'?x.paidDate||x.date:x.date)||'';
 const fullDate=d=>d?shortDate(d)+'/'+d.slice(0,4):'—';
+const amountsHidden=()=>db.preferences.hideAmounts===true;
+const visibleAmount=(value,sign='')=>amountsHidden()?'<span aria-label="Valor oculto">*****</span>':esc(sign+brl(value));
+function moneyVisibility(scope){
+ return ib(amountsHidden()?'eyeOff':'eye',amountsHidden()?'Mostrar valores':'Ocultar valores','money-visibility|'+scope);
+}
+function pendingMoney(ledger=state.ledger){
+ return db.finance.filter(x=>x.ledger===ledger&&x.status==='Previsto').sort(byDate);
+}
+function upcomingMoney(rows){
+ const upcoming=rows.filter(x=>x.date&&x.date>=today);
+ return '<div class="fw-upcoming-money">'+[['in','Receitas','+'],['out','Despesas','−']].map(([type,label,sign])=>{
+  const entries=upcoming.filter(x=>x.type===type).slice(0,3);
+  return '<section><h3>'+label+'</h3>'+(entries.map(x=>'<button type="button" class="fw-money-due" data-act="money|'+esc(x.id)+'">'+
+   '<span><b>'+esc(x.name)+'</b><time datetime="'+esc(x.date)+'">'+shortDate(x.date)+'</time></span><strong>'+
+   visibleAmount(x.amount,sign)+'</strong></button>').join('')||empty('Nada previsto.'))+'</section>';
+ }).join('')+'</div>';
+}
 function financeBounds({mode,date,from,to}){
  if(mode==='day')return [date,date];
  if(mode==='year')return [date.slice(0,4)+'-01-01',date.slice(0,4)+'-12-31'];
@@ -72,17 +89,19 @@ function groupFinance(rows,type){
 function donutPanel(title,list){
  let pos=0;const total=list.reduce((a,x)=>a+x.value,0);
  const segments=list.map(x=>{const start=pos;pos+=100*x.value/total;return x.color+' '+start+'% '+pos+'%'}).join(',');
- return panel(panelTitle(title)+'<div class="donut-wrap"><div class="donut" aria-hidden="true" style="background:'+(segments?'conic-gradient('+segments+')':'#394759')+'"></div><div class="legend">'+(list.map(x=>'<div><span><i style="background:'+x.color+'"></i>'+esc(x.category)+'</span><b>'+brl(x.value)+'</b></div>').join('')||empty('Sem movimentos.'))+'</div></div>');
+ const chart=amountsHidden()?'':'<div class="donut" aria-hidden="true" style="background:'+(segments?'conic-gradient('+segments+')':'#394759')+'"></div>';
+ return panel(panelTitle(title)+'<div class="donut-wrap">'+chart+'<div class="legend">'+(list.map(x=>'<div><span><i style="background:'+x.color+'"></i>'+esc(x.category)+'</span><b>'+visibleAmount(x.value)+'</b></div>').join('')||empty('Sem movimentos.'))+'</div></div>');
 }
 function renderFinance(){
  const rows=financeRows(),[income,spend]=financeTotals(rows);
- const buttons=exportsBtn()+button('Diagnóstico','assistant-example|diagnostico',{ic:'chart'})+button('Categorias','categories',{ic:'palette'})+newBtn('Lançamento','new-money');
+ const buttons=moneyVisibility('finance')+exportsBtn()+button('Diagnóstico','assistant-example|diagnostico',{ic:'chart'})+button('Categorias','categories',{ic:'palette'})+newBtn('Lançamento','new-money');
  return heading('Financeiro','Movimentações, parcelas e categorias.',buttons)+
  '<div class="filterbar">'+menu(['Empresa','Pessoal'],state.ledger==='empresa'?'Empresa':'Pessoal','ledger')+menu(['Todos','Realizado','Previsto'],state.fstatus,'fstatus')+'</div>'+
  '<div class="filterbar finance-filters">'+financePeriodControls()+'</div>'+
- '<div class="summary-grid">'+[['Receitas',income],['Despesas',spend],['Saldo do período',income-spend]].map(([label,value])=>panel('<span class="stat-label">'+label+'</span><strong class="stat-value mono">'+brl(value)+'</strong>')).join('')+'</div>'+
+ '<div class="summary-grid">'+[['Receitas',income],['Despesas',spend],['Saldo do período',income-spend]].map(([label,value])=>panel('<span class="stat-label">'+label+'</span><strong class="stat-value mono">'+visibleAmount(value)+'</strong>')).join('')+'</div>'+
+ panel(panelTitle('Próximos recebimentos e pagamentos')+upcomingMoney(pendingMoney()),'fw-finance-upcoming')+
  cashForecastPanel()+'<div class="finance-grid">'+donutPanel('Receitas por categoria',groupFinance(rows,'in'))+donutPanel('Despesas por categoria',groupFinance(rows,'out'))+'</div>'+
- renderTable(['Lançamento','Categoria','Data prevista','Baixa','Status','Valor'],rows.map(x=>{const cat=get('categories',x.category);return [rowButton(x.name,'money',x.id)+(x.mirror?' <span class="tag yellow">Pró-labore</span>':x.client?' <small class="small">'+esc(x.client)+'</small>':''),'<span class="inline" style="color:'+cleanColor(cat?.color)+'">'+icon(cat?.icon)+' '+esc(categoryName(x.category))+'</span>',fullDate(x.date),fullDate(x.paidDate),statusTag(x.status),'<span class="finance-amount '+(x.type==='in'?'positive':'')+'">'+(x.type==='in'?'+':'−')+brl(x.amount)+'</span>']}));
+ renderTable(['Lançamento','Categoria','Data prevista','Baixa','Status','Valor'],rows.map(x=>{const cat=get('categories',x.category);return [rowButton(x.name,'money',x.id)+(x.mirror?' <span class="tag yellow">Pró-labore</span>':x.client?' <small class="small">'+esc(x.client)+'</small>':''),'<span class="inline" style="color:'+cleanColor(cat?.color)+'">'+icon(cat?.icon)+' '+esc(categoryName(x.category))+'</span>',fullDate(x.date),fullDate(x.paidDate),statusTag(x.status),'<span class="finance-amount '+(x.type==='in'?'positive':'')+'">'+visibleAmount(x.amount,x.type==='in'?'+':'−')+'</span>']}));
 }
 function moneyDialog(id=''){
  const x=get('finance',id)||{};

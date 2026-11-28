@@ -60,8 +60,8 @@ function syncProjectPayment(k,x){
  if(old)Object.assign(old,row);
  else db.finance.push({...row,id:uid()});
 }
-const projectRecords=()=>workBoards().flatMap(k=>db[k].filter(x=>!x.cyclePiece&&(!editorialBoard(k)||x.paymentDue||nonPaidProject(x.paymentMode))).map(x=>[k,x]));
-const projectActive=(k,x)=>k==='idv'?x.stage!=='Entrega':k==='social'?x.stage!=='Entregue':x.stage!==definitions[k].labels.at(-1);
+const projectRecords=()=>workBoards().flatMap(k=>db[k].filter(x=>!x.boardArchivedAt&&!x.cyclePiece&&(!editorialBoard(k)||x.paymentDue||nonPaidProject(x.paymentMode))).map(x=>[k,x]));
+const projectActive=(k,x)=>!x.boardComplete&&(k==='idv'?x.stage!=='Entrega':k==='social'?x.stage!=='Entregue':x.stage!==definitions[k].labels.at(-1));
 const byDate=(a,b)=>(a.date||'9999').localeCompare(b.date||'9999');
 const activeProjectRecords=()=>projectRecords().filter(([k,x])=>projectActive(k,x)).sort(([,a],[,b])=>byDate(a,b));
 const tabDate=date=>new Date(date+'T12:00:00').toLocaleDateString('pt-BR',{weekday:'long',day:'numeric',month:'long'});
@@ -177,10 +177,10 @@ function renderProjects(){
  '<div class="fw-project-grid"><section><div class="panel-head"><h2>Entregas e etapas</h2><span class="fw-tag">'+records.length+' projetos</span></div>'+ (records.map(([k,x])=>projectCard(k,x)).join('')||empty('Nenhum projeto neste recorte.'))+'</section>'+detail+'</div></section>';
 }
 function projectPreview(k,x){
- const percent=progress(k,x),files=db.docs.filter(d=>d.project===x.id), exact=asList(x.done).length;
+ const {percent,count,total}=cardProgress(k,x),files=db.docs.filter(d=>d.project===x.id);
  return '<aside class="fw-project-preview"><header><span>'+esc(navName(k))+'</span>'+ib('pen','Abrir projeto','open|'+k+'|'+x.id)+'</header>'+
  '<div class="fw-project-cover">'+(x.cover?localImage(x.cover,'Capa de '+x.name):'<span>'+icon(k==='idv'?'pen':'layers')+'</span>')+'</div><h2>'+esc(x.name)+'</h2><p>'+esc(x.client||'Sem cliente')+' · '+esc(x.kind||x.stage)+'</p>'+
- '<div class="fw-progress"><span>Checklist · '+exact+'/'+(checklists[k]?.length||0)+'</span><b>'+percent+'%</b><div class="meter"><i style="width:'+percent+'%"></i></div></div>'+
+ '<div class="fw-progress"><span>Checklist · '+count+'/'+total+'</span><b>'+percent+'%</b><div class="meter"><i style="width:'+percent+'%"></i></div></div>'+
  '<div class="fw-project-files"><b>Arquivos do projeto</b>'+ (files.length?attachmentList(files.slice(0,4)):empty('Sem arquivos anexados.'))+'</div></aside>';
 }
 function financePulse(){

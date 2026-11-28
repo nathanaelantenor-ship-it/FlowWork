@@ -147,11 +147,17 @@ function reportData(view,all=false){
   return [['Mapa',[['Título','Bloco pai','Texto','Cor','Forma','Imagem'],...current.nodes.map(n=>[n.title,nodeBy(current,n.parent)?.title,n.text,n.color,n.shape,n.image?'Sim':'Não'])]]];
  }
  let rows=all?db[view]:activeRows(view);
+ if(!all&&state.boardView[view]==='Kanban')rows=filterBoard(view,rows);
  if(serviceBoard(view)&&state.boardView[view]==='Insights'&&!all){const metrics=workMetricFields(view);return [['Indicadores',[['Nome','Cliente',...metrics.map(([,label])=>label)],...rows.map(x=>[x.name,x.client,...metrics.map(([k])=>latestMetrics(x,'',view)[k])])]]];}
  if(!all&&view==='social'&&state.boardView.social==='Entrega')rows=rows.filter(x=>['Aprovado','Entregue'].includes(x.stage));
  if(!all&&view==='content'&&state.boardView.content==='Calendário')rows=rows.filter(x=>(publishedOn(x)||x.date)?.startsWith(state.contentMonth));
  const extra={crm:[['Origem','origin'],['Canal','kind'],['Valor (R$)','amount']],idv:[['Aprovação','approval']],social:[['Ciclo','cycle'],['Formato','kind'],['Legenda','caption'],['Versão','version'],['Referências','refLinks']],content:[['Formato','kind'],['Publicado em','published'],['Referências','refLinks']],study:[['Tema','kind'],['Etapas concluídas','steps']]}[view]||[];
- return [[navName(view),[['Nome','Cliente','Etapa','Data','Próxima ação ou notas',...extra.map(x=>x[0])],...rows.map(x=>[x.name,x.client,x.stage,x.date,x.note,...extra.map(([,k])=>k==='steps'?asList(x.done).length:k==='refLinks'?asList(x.refs).map(r=>r.url).join(' · '):k==='published'?publishedOn(x):x[k])])]]];
+ return [[navName(view),[['Nome','Cliente','Etapa','Data','Próxima ação ou notas',...extra.map(x=>x[0]),'Situação do cartão','Checklist','Etiquetas','Anexos'],...rows.map(x=>{
+  const {count,total}=cardProgress(view,x);
+  const status=x.boardArchivedAt?'Arquivado':x.boardComplete?'Concluído':'Em aberto';
+  return [x.name,x.client,x.stage,x.date,x.note,...extra.map(([,k])=>k==='steps'?asList(x.done).length:k==='refLinks'?asList(x.refs).map(r=>r.url).join(' · '):k==='published'?publishedOn(x):x[k]),
+   status,total?count+'/'+total:'',asList(x.boardLabels).map(label=>label.name).join(' · '),asList(x.boardFiles).map(file=>file.name).join(' · ')];
+ })]]];
 }
 const cleanFilename=title=>title.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'')||'exportacao';
 async function exportView(all,type){

@@ -7,6 +7,7 @@ function persist(){return !services.signal.aborted&&services.sync.enqueue(db)}
 function toast(text){const el=document.getElementById('toast');el.innerHTML='<div class="toast">'+esc(text)+'</div>';clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.replaceChildren(),3500)}
 function go(view){
  if(!nav.some(x=>x[0]===view)||view==='admin'&&!usageChoices?.admin)return;
+ if(view!==state.view)expandedBoard='';
  state.view=view;state.mobile=false;if(location.hash.slice(1)!==view)history.replaceState(null,'','#'+view);
  modalClose(false);render();window.scrollTo(0,0);main.focus({preventScroll:true});
  recordWorkspaceVisit();
@@ -14,11 +15,13 @@ function go(view){
 }
 function modal(title,html,form='',drawer=false){
  if(!overlay.firstChild){dialogReturn=document.activeElement;document.body.style.overflow='hidden'}
+ releaseBoardMedia();
  overlay.innerHTML='<div class="scrim"><section class="dialog'+(drawer?' drawer':'')+'" role="dialog" aria-modal="true" aria-labelledby="dialogTitle"><div class="dialog-header"><h2 id="dialogTitle">'+esc(title)+'</h2>'+ib('x','Fechar','close')+'</div>'+(form?'<form data-form="'+esc(form)+'">'+html+'</form>':html)+'</section></div>';
  hydrateImages(overlay);
  (overlay.querySelector('[autofocus]')||overlay.querySelector('.field')||overlay.querySelector('button'))?.focus({preventScroll:true});
 }
 function modalClose(restore=true){
+ releaseBoardMedia();
  overlay.replaceChildren();
  dialogSource?.classList.remove('is-open');
  dialogSource=null;
@@ -40,11 +43,11 @@ function render(){
  renderAssistant();
  if(state.view==='maps'&&state.map){drawMapLinks();fillMapImages()}
 }
-function progress(k,p){return Math.round(Math.min(1,asList(p.done).length/Math.max(1,(checklists[k]||[]).length))*100)}
+function progress(k,p){return cardProgress(k,p).percent}
 const socialCycleOnly=()=>!state.allSocialCycles||state.boardView.social==='Calendário';
 const socialClientDelivery=()=>Boolean(state.client&&!state.allSocialCycles);
 function activeSocial(){
- return db.social.filter(x=>(!state.client||x.client===state.client)&&
+ return db.social.filter(x=>!x.boardArchivedAt&&(!state.client||x.client===state.client)&&
   (!socialCycleOnly()||(x.cycle||x.date?.slice(0,7))===state.cycle)&&
   (state.boardView.social==='Entrega'||!state.socialPending||x.stage!=='Entregue'));
 }
@@ -58,7 +61,7 @@ function socialFilters(view){
   (view!=='Entrega'?'<label class="share-check"><input type="checkbox" data-change="socialPending" '+(state.socialPending?'checked':'')+'> Só em aberto</label>':'')+
   button('Novo ciclo','new-cycle',{ic:'repeat'})+(state.client&&socialCycleOnly()?button('Visão do cliente','client-view',{ic:'eye',cls:'btn ghost'}):'');
 }
-const activeRows=k=>k==='social'?activeSocial():k==='crm'&&state.crmFilter?db.crm.filter(x=>state.crmFilter.split(',').includes(x.stage)):db[k];
+const activeRows=k=>(k==='social'?activeSocial():k==='crm'&&state.crmFilter?db.crm.filter(x=>state.crmFilter.split(',').includes(x.stage)):db[k]).filter(x=>!x.boardArchivedAt);
 const rowButton=(title,k,id)=>button(title,'open|'+k+'|'+id,{cls:'text-button'});
 function renderBoardPage(k){
  const config=definitions[k], view=state.boardView[k];
@@ -73,26 +76,6 @@ function renderBoardPage(k){
  if(view==='Entrega')body=delivery(rows);
  if(view==='Trilhas')body='<div class="tile-grid">'+rows.map(x=>'<button type="button" class="tile" data-act="open|study|'+esc(x.id)+'"><span class="tile-icon">'+icon('book')+'</span>'+statusTag(x.stage)+'<h3>'+esc(x.name)+'</h3><p>'+esc(x.note)+'</p><span class="meter"><i style="width:'+progress('study',x)+'%"></i></span><p>Meta até '+shortDate(x.date)+'</p></button>').join('')+'</div>';
  return heading(navName(k),config.note,exportsBtn()+(serviceBoard(k)?button('Personalizar','service-config|'+k,{ic:'pen'}):'')+newBtn('Adicionar '+config.noun,'new|'+k))+'<div class="filterbar">'+menu(available,view,'sub')+filters+'</div>'+body;
-}
-function board(k,rows){
- return '<div class="board-wrap"><div class="board">'+definitions[k].labels.map(stage=>{
-  const cards=rows.filter(x=>x.stage===stage);
-  return '<section class="lane" data-lane="'+esc(stage)+'" data-board="'+k+'"><div class="lane-title">'+esc(stage)+'<span class="count-pill">'+cards.length+'</span><button type="button" data-act="new|'+k+'|'+esc(stage)+'" aria-label="Adicionar em '+esc(stage)+'">'+icon('plus')+'</button></div>'+
-   (cards.length?cards.map(x=>boardCard(k,x)).join(''):empty('Sem cards'))+'</section>';
- }).join('')+'</div></div>';
-}
-function boardCard(k,x){
- const open=' tabindex="0" role="button" data-act="open|'+k+'|'+esc(x.id)+'"';
- const data=' data-card="'+esc(x.id)+'" data-board="'+k+'"';
- const cover=x.cover?localImage(x.cover,'','board-cover'):'';
- if(k==='content')return '<div class="board-card content-card"'+open+data+'>'+cover+'<strong>'+esc(x.name)+'</strong></div>';
- const content=cover+
-  statusTag(x.kind&&x.formatDetail?x.kind+' · '+x.formatDetail:x.kind||x.stage)+'<strong>'+esc(x.name)+'</strong>'+
-  (k==='social'&&!state.client?'<small>'+esc(x.client||'Sem cliente')+'</small>':'')+'<p>'+esc(k==='crm'?x.client:x.note||x.client||'')+'</p>'+
-  '<div class="card-foot"><span>'+shortDate(editorialBoard(k)?publishedOn(x)||x.date:x.date)+'</span><span>'+esc(k==='crm'?brl(x.amount):k==='social'?'v'+(x.version||1):'')+'</span></div>';
- if(k!=='crm')return '<div class="board-card"'+open+data+'>'+content+'</div>';
- return '<article class="board-card crm-card"'+data+'><div class="board-card-open"'+open+'>'+content+'</div>'+
-  whatsappButton(x.contact,x.name,true)+'</article>';
 }
 function calendar(k,rows,month){
  const [year,m]=month.split('-').map(Number), offset=(new Date(year,m-1,1).getDay()+6)%7, days=new Date(year,m,0).getDate();
@@ -156,7 +139,6 @@ function cardDialog(k,id='',initial=''){
  fields+=area(crm?'Próxima ação':'Observações','note',x.note);
  if(crm)fields+=area('Histórico de conversas','history',x.history);
  let detail='';
- if(checklists[k].length)detail+='<h3>Checklist</h3><div class="checklist">'+checklists[k].map((label,i)=>'<label><input type="checkbox" name="step" value="'+i+'" '+(asList(x.done).includes(i)?'checked':'')+'> '+label+'</label>').join('')+'</div>';
  if(x.id&&projectWork)detail+='<h3>Documentos e arquivos</h3>'+attachmentList(db.docs.filter(d=>d.project===id))+button('Anexar arquivo','upload|'+id+'|'+encodeURIComponent(x.client),{ic:'upload'})+' '+button('Novo documento','new-doc|'+id+'|'+encodeURIComponent(x.client),{ic:'file'});
  if(idv&&x.id){const maps=db.maps.filter(m=>m.project===id);detail+='<h3>Mapas mentais</h3>'+maps.map(m=>button(m.name,'open-map|'+m.id,{ic:'map'})).join(' ')+' '+button('Vincular novo mapa','new-map||'+id,{ic:'plus'});}
  if(social&&x.feedback)detail+='<h3>Feedback do cliente</h3><p class="small">'+esc(x.feedback)+'</p>';
@@ -164,9 +146,10 @@ function cardDialog(k,id='',initial=''){
  if(crm&&x.project)detail+='<p class="callout">Projeto vinculado a este lead.</p>';
  if(crm&&x.id&&!x.project&&!x.clientDetached)detail+='<p class="small">Fechar cria a ficha e a pasta do cliente. Contrato e entrada confirmados iniciam o projeto.</p>';
  const controls=social&&x.id&&['Aprovação','Ajustes','Aprovado'].includes(x.stage)?button('Abrir aprovação','review|'+id,{ic:'eye'}):'';
- const body=content||projectWork?contentEditor(x,fields,detail,editableMetrics,k):'<div class="form-grid">'+fields+'</div>'+detail;
- modal(x.name||'Adicionar '+definitions[k].noun,body+formEnd('Salvar',deleteButton(k,id)+
+ const body=contentEditor(x,fields,detail,editableMetrics,k);
+ modal(x.name||'Adicionar '+definitions[k].noun,body+formEnd('Salvar',boardCardActions(k,x)+deleteButton(k,id)+
   (crm&&id?whatsappButton(x.contact,x.name):'')+controls),'card|'+k+'|'+id,true);
+ overlay.querySelectorAll('[data-board-checklist]').forEach(updateBoardChecklist);
  if(projectWork)updateProjectPaymentFields(overlay.querySelector('form'));
 }
 function createProject(lead){
@@ -186,10 +169,11 @@ function createProject(lead){
 }
 async function addOrEditCard(k,id,fd,form){
  const previous=get(k,id),next={...previous,id:id||uid()};
- const textFields=['name','client','kind','stage','date','origin','contact','service','approval','cycle','caption','cta','publishedDate','note','history','formatDetail','paymentDue'];
+ const textFields=['name','client','kind','stage','date','origin','contact','service','approval','cycle','caption','cta','publishedDate','note','history','formatDetail','paymentDue','boardStartDate','boardDueTime'];
  for(const field of textFields)if(fd.has(field))next[field]=clean(fd.get(field));
  for(const field of ['amount','version'])if(fd.has(field))next[field]=Number(fd.get(field)||0);
  if(!next.name)return;
+ if(next.boardStartDate&&next.date&&next.boardStartDate>next.date){contentTab('details');toast('O início precisa ser anterior ou igual à data do prazo.');return}
  const projectWork=k==='idv'||k==='social'||serviceBoard(k);
  if(projectWork){
   const mode=fd.get('paymentMode')||previous?.paymentMode||defaultProjectPayment(k,previous||{});
@@ -217,21 +201,23 @@ async function addOrEditCard(k,id,fd,form){
  if((k==='content'||insightBoard(k))&&previous&&!Array.isArray(next.metrics))next.metrics=postHistory(previous,k);
  if((k==='content'||editorialBoard(k))&&next.stage==='Publicado'&&!next.publishedDate){contentTab('details');toast('Informe a data da publicação.');return}
  if((k==='content'||insightBoard(k))&&next.publishedDate&&postHistory(next,k).some(x=>x.date<next.publishedDate)){contentTab('details');toast('A publicação precisa ser anterior à primeira atualização de métricas.');return}
- if(form&&(['content','social','idv'].includes(k)||serviceBoard(k))){
+ if(form){
   try{await saveResources(next,form,fd)}catch(error){contentTab('references');toast(error.message);return}
+  saveBoardDetails(k,next,previous,form,fd);
  }
  if(k==='crm'){
   next.signed=fd.has('signed');next.paid=fd.has('paid');
   if(next.stage==='Fechado'&&previous?.stage!=='Fechado')next.clientDetached=false;
   if(next.stage==='Fechado'&&!next.closedOn)next.closedOn=today;
   createProject(next)
- }else next.done=fd.getAll('step').map(Number);
+ }
  if(projectWork){
   if(!nonPaidProject(next.paymentMode)||fd.get('clientId'))linkProjectClient(next,previous,fd,k);
   if(next.paymentRemoved&&(next.amount!==previous?.amount||next.paymentDue!==previous?.paymentDue))next.paymentRemoved=false;
   syncProjectPayment(k,next);
  }
  if(previous)Object.assign(previous,next);else db[k].push(next);
+ if(fd.get('boardPosition'))placeBoardCard(k,previous||next,next.stage,fd.get('boardPosition')==='first'?db[k].find(x=>x.stage===next.stage&&x!==previous&&x.id!==next.id):null);
  if(k==='social'&&state.client){state.client=next.client;if(!state.allSocialCycles)state.cycle=next.cycle||state.cycle}
  finish('Registro salvo.');
  return previous||next;
@@ -268,4 +254,9 @@ function review(id){
  const demo=x.cover?localImage(x.cover,'Capa da peça','approval-cover'):x.id==='s2'?'<div class="social-preview" aria-label="Prévia conceitual da peça"><small>CASA ORLA</small><b>5 formas de<br>renovar sua sala.</b><i></i></div>':'';
  modal('Aprovação · v'+(x.version||1),'<h3>'+esc(x.name)+'</h3>'+demo+'<p class="editor-text small">'+esc(x.caption||'Sem legenda cadastrada.')+'</p>'+attachmentList(db.docs.filter(d=>d.project===id&&d.shared))+(readonly?'<p class="callout">Peça entregue.</p>':'<div class="form-grid">'+area('Comentário para esta versão','feedback',x.feedback)+'</div><div class="dialog-actions"><button class="btn" type="submit" name="review" value="Ajustes">Solicitar ajustes</button><button class="btn primary" type="submit" name="review" value="Aprovado">Aprovar versão</button></div>'),'review|'+id,true);
 }
-function finish(message){if(services.signal.aborted)return;modalClose(false);render();if(persist())toast(message)}
+function finish(message){
+ if(services.signal.aborted)return;
+ modalClose(false);
+ if(main.querySelector('.kanban-wrap'))renderBoardPosition(state.view);else render();
+ if(persist())toast(message);
+}

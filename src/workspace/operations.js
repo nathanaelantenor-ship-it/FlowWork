@@ -140,11 +140,12 @@ function workspaceAssets(snapshot){
  for(const d of [...snapshot.docs,...asList(snapshot.trashedDocs)])if(d.kind==='Arquivo')add(d.id,d.name);
  for(const x of [snapshot.profile,...snapshot.clients])add(x.photo,'foto');
  add(snapshot.preferences?.homePhoto,'capa-da-home');add(snapshot.preferences?.agendaPhoto,'capa-da-agenda');
- const boards=['idv','social','content',...Object.keys(snapshot.serviceSettings||{}).filter(k=>/^svc-[a-z]+$/.test(k))];
+ const boards=['crm','idv','social','content','study',...Object.keys(snapshot.serviceSettings||{}).filter(k=>/^svc-[a-z]+$/.test(k))];
  for(const x of boards.flatMap(k=>asList(snapshot[k]))){
   add(x.cover,'capa');
   for(const img of asList(x.refImages))add(img.id,img.name);
   for(const ref of asList(x.refs))add(ref.image,'miniatura');
+  for(const file of asList(x.boardFiles))add(file.id,file.name);
  }
  for(const x of [...snapshot.maps,...snapshot.templates])for(const n of asList(x.nodes))add(n.image,'referencia-do-mapa');
  return files;

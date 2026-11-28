@@ -19,6 +19,13 @@ const actionHandlers={
  'admin-user':adminUser,
  'admin-rotate':rotateAdminPassword,
  'admin-lock':lockAdministration,
+ 'board-archive-list':boardArchiveList,
+ 'board-archive':(k,id)=>setBoardArchive(k,id,true),
+ 'board-restore':(k,id)=>setBoardArchive(k,id,false),
+ 'board-copy':copyBoardCard,
+ 'board-complete':toggleBoardComplete,
+ 'board-expand':toggleBoardSize,
+ 'board-clear':k=>{delete boardFilters[k];renderBoardPosition(k)},
  'usage-preferences':usageDialog,
  account:()=>services.openAccount(),
  go:go,
@@ -119,10 +126,14 @@ const actionHandlers={
 };
 listen(document,'click',ev=>{
  if(ev.target.classList.contains('scrim')){modalClose();return}
- const trigger=ev.target.closest('[data-act]');if(!trigger)return;
+ const trigger=ev.target.closest('[data-act]')||(!ev.target.closest('a[href],.kanban-grip')&&ev.target.closest('.kanban-card')?.querySelector('.kanban-title-button'));if(!trigger)return;
  if(trigger.closest('[data-card]')&&Date.now()<suppressBoardClick)return;
  const [key,...args]=trigger.dataset.act.split('|');
  if(['reference-preview','reference-remove'].includes(key)){actionHandlers[key](trigger);return}
+ if(['board-add-label','board-add-checklist','board-add-item'].includes(key)){addBoardPart(trigger);return}
+ if(key==='board-remove-part'){removeBoardPart(trigger);return}
+ if(key==='board-use-label'){useBoardLabel(args[0],trigger);return}
+ if(key==='board-file'){void openBoardFile(...args,trigger);return}
  try{
   const openingFrom=overlay.firstChild?null:trigger.closest(
    '.board-card,.client-card,.folder-card,.tile,.map-node,.fw-goal-card,.fw-task,.fw-event,.fw-follow-item,.rank-item,.svc-row,.table tbody tr,.attachment-row,.cal-cell .event'
@@ -136,11 +147,12 @@ listen(document,'click',ev=>{
  }catch(error){console.error(error);toast('Não foi possível concluir esta ação.')}
 });
 listen(document,'keydown',ev=>{
- if(ev.key==='Escape'){if(overlay.firstChild)modalClose();else if(assistant.open)assistantToggle();else if(navDrag)finishNavDrag();else if(navEditing)toggleNavEditing();else if(state.mobile)actionHandlers.mobile();return}
+ if(ev.key==='Escape'){if(overlay.firstChild)modalClose();else if(expandedBoard===state.view)toggleBoardSize(state.view);else if(assistant.open)assistantToggle();else if(navDrag)finishNavDrag();else if(navEditing)toggleNavEditing();else if(state.mobile)actionHandlers.mobile();return}
  if((ev.ctrlKey||ev.metaKey)&&ev.key.toLowerCase()==='k'){ev.preventDefault();openSearch()}
  if((ev.key==='Enter'||ev.key===' ')&&ev.target.matches('.board-card[role="button"],.board-card-open')){ev.preventDefault();ev.target.click()}
- if(ev.key==='Tab'&&overlay.firstChild){
-  const focusable=[...overlay.querySelectorAll('a[href],button:not([disabled]),input:not([disabled]),select,textarea,[tabindex="0"]')];
+ const scope=overlay.firstChild?overlay:main.querySelector('.kanban-shell.expanded');
+ if(ev.key==='Tab'&&scope){
+  const focusable=[...scope.querySelectorAll('a[href],button:not([disabled]),input:not([disabled],[type="hidden"]),select,textarea,[tabindex="0"]')].filter(el=>!el.closest('[hidden]'));
   const first=focusable[0],last=focusable.at(-1);
   if(first&&last&&ev.shiftKey&&document.activeElement===first){ev.preventDefault();last.focus()}
   else if(first&&last&&!ev.shiftKey&&document.activeElement===last){ev.preventDefault();first.focus()}
@@ -149,9 +161,11 @@ listen(document,'keydown',ev=>{
 listen(document,'input',ev=>{
  if(ev.target.id==='searchBox')searchResults(ev.target.value);
  else if(['refUrl','refTitle'].includes(ev.target.name)){const row=ev.target.closest('.ref-row');if(row)refreshReferenceRow(row,true)}
+ else if(ev.target.name==='boardItem')updateBoardChecklist(ev.target.closest('[data-board-checklist]'));
 });
 listen(document,'change',ev=>{
  const input=ev.target, prop=input.dataset.change;
+ if(['step','boardItemDone'].includes(input.name)){updateBoardChecklist(input.closest('[data-board-checklist]'));return}
  if(prop==='client'||prop==='allSocialCycles'||prop==='socialPending'){
   if(prop==='client')state.client=input.value;
   else state[prop]=input.checked;
@@ -187,7 +201,8 @@ listen(document,'change',ev=>{
 });
 let boardDrag=null,suppressBoardClick=0;
 listen(main,'pointerdown',ev=>{
- const card=ev.target.closest('[data-card]');if(!card||ev.button!==0||ev.target.closest('a[href]'))return;
+ const card=ev.target.closest('[data-card]');
+ if(!card||ev.button!==0||ev.target.closest('a[href],.kanban-check')||ev.pointerType==='touch'&&!ev.target.closest('.kanban-grip'))return;
  const r=card.getBoundingClientRect();
  boardDrag={card,id:card.dataset.card,k:card.dataset.board,pointer:ev.pointerId,x:ev.clientX,y:ev.clientY,left:r.left,top:r.top,width:r.width,ghost:null,over:null};
 });
@@ -203,9 +218,18 @@ listen(window,'pointermove',ev=>{
   drag.card.setPointerCapture?.(ev.pointerId);
  }
  drag.ghost.style.transform='translate('+dx+'px,'+dy+'px) rotate(2deg)';
- const lane=document.elementFromPoint(ev.clientX,ev.clientY)?.closest('[data-lane]');
+ const hit=document.elementFromPoint(ev.clientX,ev.clientY);
+ const lane=hit?.closest('[data-lane]');
  const target=lane?.dataset.board===drag.k?lane:null;
  if(target!==drag.over){drag.over?.classList.remove('over');drag.over=target;target?.classList.add('over')}
+ const hovered=target&&hit.closest('[data-card]');
+ const before=hovered&&ev.clientY>hovered.getBoundingClientRect().top+hovered.offsetHeight/2?hovered.nextElementSibling:hovered;
+ if(before!==drag.before){drag.before?.classList.remove('kanban-drop-before');drag.before=before;before?.classList.add('kanban-drop-before')}
+ const stack=target?.querySelector('.kanban-lane-cards'), bounds=stack?.getBoundingClientRect();
+ if(bounds&&ev.clientY>=bounds.top&&ev.clientY<=bounds.bottom){
+  if(ev.clientY>bounds.bottom-24)stack.scrollTop+=12;
+  if(ev.clientY<bounds.top+24)stack.scrollTop-=12;
+ }
  const container=main.querySelector('.board-wrap');
  const r=container?.getBoundingClientRect();
  if(r&&ev.clientY>=r.top&&ev.clientY<=r.bottom){if(ev.clientX>r.right-30&&ev.clientX<=r.right)container.scrollLeft+=17;if(ev.clientX<r.left+30&&ev.clientX>=r.left)container.scrollLeft-=17}
@@ -215,17 +239,9 @@ function endBoardDrag(ev){
  boardDrag=null;if(!drag.ghost)return;
  suppressBoardClick=Date.now()+350;
  drag.ghost.remove();drag.card.classList.remove('card-moving');drag.over?.classList.remove('over');
+ drag.before?.classList.remove('kanban-drop-before');
  if(ev.type==='pointercancel'||!drag.over)return;
- const row=get(drag.k,drag.id);
- if(!row||row.stage===drag.over.dataset.lane)return;
- const left=main.querySelector('.board-wrap')?.scrollLeft||0;
- row.stage=drag.over.dataset.lane;
- if((drag.k==='content'||editorialBoard(drag.k))&&row.stage==='Publicado'&&!row.publishedDate)row.publishedDate=today;
- const isClose=drag.k==='crm'&&row.stage==='Fechado';
- if(isClose){row.clientDetached=false;row.closedOn ||= today}
- if(drag.k==='crm')createProject(row);render();
- const wrap=main.querySelector('.board-wrap');if(wrap)wrap.scrollLeft=left;
- if(persist())toast(isClose?'Negócio fechado. Ficha e pasta do cliente prontas.':'Movido para '+row.stage+'.');
+ moveBoardCard(drag.k,drag.id,drag.over.dataset.lane,drag.before?.dataset.card);
 }
 listen(window,'pointerup',endBoardDrag);listen(window,'pointercancel',endBoardDrag);
 listen(document,'submit',async ev=>{
@@ -248,6 +264,10 @@ listen(document,'submit',async ev=>{
   if(type==='goal'||type==='goal-item'||type==='goal-contribution')handleGoal(type,a,b,fd);
   if(type==='prefs'){prefs().reminders=fd.get('reminders')==='on';prefs().reminderDays=Number(fd.get('reminderDays'));finish('Preferências salvas.');checkReminders()}
   if(type==='card')await addOrEditCard(a,b,fd,form);
+  if(type==='board-filter'){
+   boardFilters[a]=Object.fromEntries(['term','label','status','due'].map(key=>[key,clean(fd.get(key))]));
+   renderBoardPosition(a);
+  }
   if(type==='metrics')saveMetrics(a,fd,b||'content');
   if(type==='folder')saveFolder(a,fd);
   if(type==='client')await saveClient(a,fd);

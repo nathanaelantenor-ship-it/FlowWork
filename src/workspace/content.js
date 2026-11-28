@@ -64,26 +64,40 @@ function referenceRow(ref={}){
 }
 function resourceFields(x,k){
  const gallery=asList(x.refImages).map(image=>'<label class="gallery-item">'+localImage(image.id,image.name)+'<span>'+esc(image.name)+'</span><span class="gallery-remove"><input type="checkbox" name="removeRef" value="'+esc(image.id)+'"> Remover</span></label>').join('');
- return '<section class="resource-sec"><div class="resource-cover">'+(x.cover?localImage(x.cover,'Capa atual'):'<span class="resource-icon">'+icon('image')+'</span>')+'<div><h3>'+ (k==='idv'?'Capa do projeto':k==='social'?'Capa da peça':'Capa do conteúdo')+'</h3>'+imageInput(x.cover?'Substituir capa':'Adicionar capa','coverInput')+(x.cover?'<label class="share-check"><input type="checkbox" name="removeCover"> Remover capa</label>':'')+'</div></div>'+
+ return '<section class="resource-sec"><div class="resource-cover">'+(x.cover?localImage(x.cover,'Capa atual'):'<span class="resource-icon">'+icon('image')+'</span>')+'<div><h3>Capa do cartão</h3>'+imageInput(x.cover?'Substituir capa':'Adicionar capa','coverInput')+
+  (gallery?select('Usar imagem de referência como capa','coverExisting',[['Manter seleção',''],...asList(x.refImages).map(i=>[i.name,i.id])],''):'')+
+  (x.cover?'<label class="share-check"><input type="checkbox" name="removeCover"> Remover capa</label>':'')+'</div></div>'+
  '<h3>Imagens de referência</h3>'+imageInput('Enviar imagens de referência','refImages',true)+'<div class="reference-gallery" data-pending-images hidden></div>'+(gallery?'<div class="reference-gallery">'+gallery+'</div>':'')+
  '<div class="resource-head"><h3>Links de referência</h3>'+button('Adicionar link','reference-add',{ic:'plus'})+'</div>'+
- '<div data-ref-rows>'+asList(x.refs).map(referenceRow).join('')+'</div></section>';
+ '<div data-ref-rows>'+asList(x.refs).map(referenceRow).join('')+'</div>'+boardFilesEditor(x,k)+'</section>';
 }
 async function saveResources(x,form,fd){
+ const titles=fd.getAll('refTitle'), urls=fd.getAll('refUrl').map(value=>{
+  if(!clean(value))return null;
+  const url=safeURL(value);if(!url)throw Error('Use um link de referência começando com http:// ou https://.');
+  return url.href;
+ }), thumbs=fd.getAll('refThumb'), rows=form.querySelectorAll('.ref-row');
+ const files=fd.getAll('boardFiles').filter(file=>file.size);
+ if(files.some(file=>file.size>25*1024*1024))throw Error('Use anexos de até 25 MB por arquivo.');
  const cover=await storeImage(fd.get('coverInput'));
- if(cover)x.cover=cover;else if(fd.has('removeCover'))x.cover='';
+ const existing=asList(x.refImages).find(i=>i.id===fd.get('coverExisting'));
+ if(cover||existing)x.cover=cover||existing.id;else if(fd.has('removeCover'))x.cover='';
  const removed=new Set(fd.getAll('removeRef'));
  x.refImages=asList(x.refImages).filter(i=>!removed.has(i.id));
  for(const file of fd.getAll('refImages')){
   const id=await storeImage(file);if(id)x.refImages.push({id,name:file.name});
  }
  x.refs=[];
- const titles=fd.getAll('refTitle'), urls=fd.getAll('refUrl'), thumbs=fd.getAll('refThumb'), rows=form.querySelectorAll('.ref-row');
  for(let i=0;i<urls.length;i++){
-  if(!clean(urls[i]))continue;
-  const url=safeURL(urls[i]);if(!url)throw Error('Use um link de referência começando com http:// ou https://.');
+  if(!urls[i])continue;
   const image=await storeImage(thumbs[i])||rows[i].dataset.refExisting;
-  x.refs.push({title:clean(titles[i]),url:url.href,image});
+  x.refs.push({title:clean(titles[i]),url:urls[i],image});
+ }
+ const removedFiles=new Set(fd.getAll('boardRemoveFile'));
+ x.boardFiles=asList(x.boardFiles).filter(file=>!removedFiles.has(file.id));
+ for(const file of files){
+  const id=uid();await fileStore('put',id,file);
+  x.boardFiles.push({id,name:file.name,type:file.type,size:file.size});
  }
 }
 function refreshReferenceRow(row,withFile=false){
@@ -120,10 +134,12 @@ function contentTab(name){
  }
 }
 function contentEditor(x,body,sections,content,k){
- const tabs=[['details','Detalhes','pen'],['references','Referências','image']];
+ const tabs=[['details','Detalhes','pen'],['checklists','Checklist','check'],['references','Mídias e links','image'],['activity','Atividade','list']];
  if(content)tabs.push(['metrics','Insights','chart']);
  return '<div class="switcher editor-tabs">'+tabs.map(([k,label,ic],i)=>button(label,'content-tab|'+k,{cls:'chip'+(i===0?' active':''),ic,extra:'data-content-tab="'+k+'" aria-pressed="'+(i===0)+'"'})).join('')+'</div>'+
- '<div data-pane="details"><div class="form-grid">'+body+'</div>'+sections+'</div><div data-pane="references" hidden>' +resourceFields(x,k)+'</div>'+
+ '<div data-pane="details"><div class="form-grid">'+body+boardDetailFields(x)+'</div>'+boardLabelsEditor(k,x)+sections+'</div>'+
+ '<div data-pane="checklists" hidden>'+boardChecklistsEditor(k,x)+'</div><div data-pane="references" hidden>' +resourceFields(x,k)+'</div>'+
+ '<div data-pane="activity" hidden>'+boardActivityEditor(x)+'</div>'+
  (content?'<div data-pane="metrics" hidden>'+postInsights(x,k)+'</div>':'');
 }
 

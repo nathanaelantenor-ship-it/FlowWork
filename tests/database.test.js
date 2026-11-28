@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { PGlite } from '@electric-sql/pglite';
+import { pgcrypto } from '@electric-sql/pglite/contrib/pgcrypto';
 
 const A = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 const B = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
@@ -13,15 +14,18 @@ const emptyWorkspace = Object.fromEntries(['tasks','events','crm','idv','social'
 const data = doc => ({ ...emptyWorkspace, profile: {name:'Conta A'}, docs: doc?[{name:doc}]:[] });
 const migration = new URL('../supabase/migrations/202611260001_flowork_accounts.sql',import.meta.url);
 const adminMigration = new URL('../supabase/migrations/202611280001_flowork_admin.sql',import.meta.url);
+const passwordMigration = new URL('../supabase/migrations/202611280002_flowork_admin_password.sql',import.meta.url);
 
 test('PostgreSQL preserves an account and isolates its records and files', async t => {
-  const pg = new PGlite();
+  const pg = new PGlite({extensions:{pgcrypto}});
   t.after(() => pg.close());
   await pg.exec(`
     create role anon;
     create role authenticated;
     create schema auth;
     create schema storage;
+    create schema extensions;
+    create extension pgcrypto with schema extensions;
     create table auth.users (id uuid primary key, email text, email_confirmed_at timestamptz, created_at timestamptz default now(),
       last_sign_in_at timestamptz, deleted_at timestamptz, raw_user_meta_data jsonb, is_anonymous boolean);
     create table auth.sessions(id uuid primary key,user_id uuid,created_at timestamptz default now(),not_after timestamptz);
@@ -147,4 +151,55 @@ test('PostgreSQL preserves an account and isolates its records and files', async
   await pg.query('delete from auth.sessions where id=$1',[M1]);
   await as('authenticated',A);
   await assert.rejects(()=>dashboard(),/admin_required/);
+
+  await as('');
+  await pg.exec(await readFile(passwordMigration,'utf8'));
+  await pg.query('insert into auth.sessions(id,user_id) values ($1,$2),($3,$2)',[M1,A,M3]);
+  const initial='fixture-password-one', replacement='fixture-password-two';
+  const access=(current=null,next=null,lock=false)=>pg.query('select public.flowork_admin_access($1,$2,$3) as data',
+    [current,next,lock]).then(r=>r.rows[0].data.status);
+  await as('anon');
+  await assert.rejects(()=>access(initial),/permission denied/);
+  await as('authenticated',A);
+  await claims(M1);
+  assert.equal(await access(initial),'unconfigured');
+  await assert.rejects(()=>dashboard(),/admin_password_required/);
+  await assert.rejects(areas,/admin_password_required/);
+  await assert.rejects(pg.query("select flowork_internal.admin_dashboard_data('','all',1)"),/permission denied/);
+  await assert.rejects(pg.query('select * from flowork_internal.admin_passwords'),/permission denied/);
+  await as('');
+  await pg.query("insert into flowork_internal.admin_passwords(user_id,password_hash) values ($1,extensions.crypt($2,extensions.gen_salt('bf',12)))",[A,initial]);
+  await as('authenticated',B);
+  await claims(M2);
+  await assert.rejects(()=>access(initial),/admin_required/);
+  await assert.rejects(()=>dashboard(),/admin_password_required/);
+  await as('authenticated',A);
+  await claims(M1);
+  for(let attempt=1;attempt<=5;attempt++)assert.equal(await access('incorrect'),attempt===5?'throttled':'invalid');
+  assert.equal(await access(initial),'throttled');
+  await as('');
+  await pg.exec("update flowork_internal.admin_passwords set retry_after=now()-interval '1 minute'");
+  await as('authenticated',A);
+  assert.equal(await access(initial),'unlocked');
+  assert.ok(Date.parse((await dashboard()).unlock_until)>Date.now());
+  assert.deepEqual(await areas(),[]);
+  await claims(M3);
+  await assert.rejects(()=>dashboard(),/admin_password_required/);
+  assert.equal(await access(initial,replacement),'locked');
+  assert.equal(await access(initial),'unlocked');
+  await claims(M1);
+  assert.equal(await access(initial,'short'),'invalid_new_password');
+  assert.equal(await access(initial,replacement),'unlocked');
+  await claims(M3);
+  await assert.rejects(()=>dashboard(),/admin_password_required/);
+  assert.equal(await access(initial),'invalid');
+  assert.equal(await access(replacement),'unlocked');
+  assert.equal(await access(null,null,true),'locked');
+  await assert.rejects(areas,/admin_password_required/);
+  await as('');
+  await pg.exec("update flowork_internal.admin_unlocks set valid_until=now()-interval '1 minute'");
+  await as('authenticated',A);
+  await claims(M1);
+  await assert.rejects(()=>dashboard(),/admin_password_required/);
+  assert.equal((await read()).rows[0].data.docs[0].name,'Briefing revisado');
 });

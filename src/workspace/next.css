@@ -198,3 +198,7 @@ html[data-flow-theme=light] .nav-sort-name .icon{color:#555e70}
 .admin-detail dt{color:var(--muted);font-size:12px}
 .admin-detail dd{margin:4px 0 0}
 .admin-notice{margin-top:14px}
+.admin-auth-panel{max-width:400px}
+.admin-auth{display:grid;justify-items:start;gap:12px}
+.admin-auth .input-wrap{width:100%}
+.admin-auth [role="status"]:empty{display:none}

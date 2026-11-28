@@ -17,6 +17,8 @@ const actionHandlers={
  'admin-filter':filterAdministration,
  'admin-page':page=>{adminState.page=Number(page);return loadAdministration()},
  'admin-user':adminUser,
+ 'admin-rotate':rotateAdminPassword,
+ 'admin-lock':lockAdministration,
  'usage-preferences':usageDialog,
  account:()=>services.openAccount(),
  go:go,
@@ -237,6 +239,7 @@ listen(document,'submit',async ev=>{
   await applyImageEdits(form,fd);
   if(type==='usage-preferences')await saveUsagePreferences(fd);
   if(type==='admin-search')await filterAdministration(fd.get('filter'),fd.get('search'));
+  if(type==='admin-unlock'||type==='admin-rotate')await submitAdminPassword(fd,type==='admin-rotate');
   if(type==='follow-up')saveFollowUp(a,fd);
   if(type==='service-config')saveService(a,fd);
   if(type==='nav-area')saveNavArea(a,fd);
@@ -308,6 +311,7 @@ const entryView=location.hash.slice(1);
 if(nav.some(([k])=>k===entryView))state.view=entryView;
 render();
 if(state.view==='admin')void loadAdministration();
+services.signal.addEventListener('abort',()=>clearAdministration(),{once:true});
 if(usageChoices){
  recordWorkspaceVisit();
  listen(document,'visibilitychange',recordWorkspaceVisit);

@@ -87,6 +87,7 @@ export function workspaceUsage(client,signal){
   return {
     preferences:choices=>call('flowork_usage_preferences',choices),
     visit:area=>call('flowork_record_visit',{module_key:area}),
+    adminAccess:options=>call('flowork_admin_access',options),
     dashboard:(search,filter,page)=>call('flowork_admin_dashboard',{search_text:search,list_filter:filter,page_number:page}),
     areas:id=>call('flowork_admin_areas',{account_id:id})
   };
